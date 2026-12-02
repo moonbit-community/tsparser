@@ -1,0 +1,44 @@
+import {
+  "moonbit-community/tsparser",
+}
+
+options(
+  link: {
+    "wasm-gc": {
+      "exports": [
+        "child_field_schema:childFieldSchema",
+        "open_parse_stream:openParseStream",
+        "open_js_doc_stream:openJSDocStream",
+        "open_entity_name_stream:openEntityNameStream",
+        "open_update_stream:openUpdateStream",
+        "reused_node_indices:reusedNodeIndices",
+        "read_parse_chunk:readParseChunk",
+        "parse_diagnostics:parseDiagnostics",
+        "parse_metadata:parseMetadata",
+        "parse_statistics:parseStatistics",
+        "open_scan_stream:openScanStream",
+        "read_scan_chunk:readScanChunk",
+        "scan_diagnostics:scanDiagnostics",
+      ],
+      "use-js-builtin-string": true,
+    },
+    "js": {
+      "exports": [
+        "child_field_schema:childFieldSchema",
+        "open_parse_stream:openParseStream",
+        "open_js_doc_stream:openJSDocStream",
+        "open_entity_name_stream:openEntityNameStream",
+        "open_update_stream:openUpdateStream",
+        "reused_node_indices:reusedNodeIndices",
+        "read_parse_chunk:readParseChunk",
+        "parse_diagnostics:parseDiagnostics",
+        "parse_metadata:parseMetadata",
+        "parse_statistics:parseStatistics",
+        "open_scan_stream:openScanStream",
+        "read_scan_chunk:readScanChunk",
+        "scan_diagnostics:scanDiagnostics",
+      ],
+      "format": "esm",
+    },
+  },
+)
