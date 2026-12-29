@@ -1,0 +1,218 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+async fn find_repo_root() -> String {
+  let cwd = @path.Path(@env.current_dir().unwrap_or(".")).resolve()
+  let mut dir = cwd
+  for ;; {
+    if @fs.exists(dir.join(@path.Path("moon.mod")).to_string()) &&
+      @fs.exists(dir.join(@path.Path("tools")).to_string()) {
+      return dir.to_string()
+    }
+    let parent = dir.dirname()
+    if parent == dir {
+      break
+    }
+    dir = parent
+  }
+  cwd.to_string()
+}
+
+///|
+fn hex_digit(n : Int32) -> Char {
+  if n < 10 {
+    ('0'.to_int() + n).unsafe_to_char()
+  } else {
+    ('a'.to_int() + (n - 10)).unsafe_to_char()
+  }
+}
+
+///|
+fn bytes_to_hex(bytes : Bytes) -> String {
+  let buf = StringBuilder(capacity=bytes.length() * 2)
+  for b in bytes {
+    let v = b.to_int()
+    buf.write_char(hex_digit((v >> 4) & 0xf))
+    buf.write_char(hex_digit(v & 0xf))
+  }
+  buf.to_string()
+}
+
+///|
+async fn file_sha256(path : String) -> String {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  let hasher = @sha256.Sha256::Sha256()
+  while file.read() is Some(chunk) {
+    hasher.update(chunk)
+  }
+  bytes_to_hex(hasher.finish())
+}
+
+///|
+async fn checksum_matches(path : String, expected : String) -> Bool {
+  if !@fs.exists(path) {
+    return false
+  }
+  try @fs.kind(path) == Regular && file_sha256(path) == expected catch {
+    _ => false
+  }
+}
+
+///|
+fn random_suffix() -> String {
+  match @env.rand(6) {
+    Some(bytes) => bytes_to_hex(bytes)
+    None => @env.now().to_string()
+  }
+}
+
+///|
+async fn fetch_archive(
+  url : String,
+  destination : String,
+  checksum : String,
+) -> Unit {
+  if checksum_matches(destination, checksum) {
+    return
+  }
+  let partial = "\{destination}.\{random_suffix()}"
+  let mut ok = false
+  try {
+    let res = @process.run(
+      "curl",
+      [
+        "--fail", "--location", "--silent", "--show-error", "--retry", "2", url,
+        "--output", partial,
+      ],
+      stdin=Inherit,
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=_ => true,
+    )
+    if res.exit_code == 0 && checksum_matches(partial, checksum) {
+      @fs.rename(partial, destination, replace=true)
+      ok = true
+    }
+  } catch {
+    _ => ()
+  }
+  if !ok {
+    @fs.remove(partial, allow_missing=true) catch {
+      _ => ()
+    }
+    @stdio.stderr.text.write("Failed to retrieve the pinned archive \{url}\n")
+    @env.exit(1)
+  }
+}
+
+///|
+async fn tar_supports_wildcards() -> Bool {
+  try {
+    let res = @process.run(
+      "tar",
+      ["--version"],
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=_ => true,
+    )
+    res.exit_code == 0 && res.stdout_text().contains("GNU tar")
+  } catch {
+    _ => false
+  }
+}
+
+///|
+async fn extract_archive(
+  archive : String,
+  destination : String,
+  patterns : ArrayView[String],
+) -> Unit {
+  let marker = @path.Path(destination)
+    .join(@path.Path(".extracted-v1"))
+    .to_string()
+  if @fs.exists(marker) {
+    return
+  }
+  @fs.mkdir(destination, recursive=true, allow_existing=true)
+  let args : Array[String] = [
+    "-xzf", archive, "--strip-components=1", "-C", destination,
+  ]
+  if patterns.length() > 0 {
+    if tar_supports_wildcards() {
+      args.push("--wildcards")
+    }
+    for pattern in patterns {
+      args.push(pattern)
+    }
+  }
+  let res = @process.run(
+    "tar",
+    args,
+    stdin=Inherit,
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=_ => true,
+  )
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+  @fs.write_text(marker, "", create_mode=CreateOrTruncate)
+}
+
+///|
+fn main {
+  let root = find_repo_root()
+  let mut cache = @path.Path(root)
+    .join(@path.Path(".cache"))
+    .join(@path.Path("typescript-6.0.3"))
+    .to_string()
+  let mut compiler_only = false
+  let raw_args = @env.args()
+  let mut idx = 1
+  if idx < raw_args.length() && raw_args[idx] == "--compiler-only" {
+    compiler_only = true
+    idx += 1
+  }
+  if idx < raw_args.length() {
+    cache = raw_args[idx]
+  }
+  @fs.mkdir(cache, recursive=true, allow_existing=true)
+  let cache_path = @path.Path(cache)
+  if !compiler_only {
+    let source_archive = cache_path
+      .join(@path.Path("source.tar.gz"))
+      .to_string()
+    fetch_archive(
+      "https://codeload.github.com/microsoft/TypeScript/tar.gz/refs/tags/v6.0.3",
+      source_archive, "c26953b79c1197e02f5666a0b612d5b9707339557aa9744097e7d5719de1a117",
+    )
+    extract_archive(
+      source_archive,
+      cache_path.join(@path.Path("source")).to_string(),
+      [
+        "*/LICENSE.txt", "*/src/compiler/*", "*/src/harness/*", "*/src/testRunner/unittests/*",
+        "*/tests/cases/*",
+      ],
+    )
+  }
+  let compiler_archive = cache_path.join(@path.Path("compiler.tgz")).to_string()
+  fetch_archive(
+    "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz", compiler_archive,
+    "33cd0ee1beaa8c9e9d15a9da836c62ddea4c34a42d7c2d349dbc80d94165d22a",
+  )
+  extract_archive(
+    compiler_archive,
+    cache_path.join(@path.Path("npm")).to_string(),
+    [],
+  )
+}
