@@ -23,18 +23,18 @@
 ```sh
 moon test
 node --test tools/corpus.test.mjs
-bash tools/test-differential.sh --matrix
-bash tools/test-differential.sh
-bash tools/test-differential.sh --mode scan --target fixture
-bash tools/test-differential.sh --target fixture --parents
-bash tools/test-differential.sh --suites conformance --filter '/parser/' --shard 0/4
-bash tools/test-differential.sh --suites compiler --target ES5 --jsdoc none --profile
-bash tools/test-differential.sh --suites parserunits --filter incrementalParser
-bash tools/test-differential.sh --suites parserunits --filter 'moduleOptions|incrementalModuleOptions'
-bash tools/test-differential.sh --suites parserunits --filter 'jsDocParsing|skipJSDocParsing'
-bash tools/test-differential.sh --suites parserstress --parents
-bash tools/test-differential.sh --suites parsergenerated --parents
-bash tools/test-differential.sh --suites declarations,compilersource --parents
+moon run --target native tools/test-differential.mbtx -- --matrix
+moon run --target native tools/test-differential.mbtx
+moon run --target native tools/test-differential.mbtx -- --mode scan --target fixture
+moon run --target native tools/test-differential.mbtx -- --target fixture --parents
+moon run --target native tools/test-differential.mbtx -- --suites conformance --filter '/parser/' --shard 0/4
+moon run --target native tools/test-differential.mbtx -- --suites compiler --target ES5 --jsdoc none --profile
+moon run --target native tools/test-differential.mbtx -- --suites parserunits --filter incrementalParser
+moon run --target native tools/test-differential.mbtx -- --suites parserunits --filter 'moduleOptions|incrementalModuleOptions'
+moon run --target native tools/test-differential.mbtx -- --suites parserunits --filter 'jsDocParsing|skipJSDocParsing'
+moon run --target native tools/test-differential.mbtx -- --suites parserstress --parents
+moon run --target native tools/test-differential.mbtx -- --suites parsergenerated --parents
+moon run --target native tools/test-differential.mbtx -- --suites declarations,compilersource --parents
 ```
 
 差分脚本使用支持 WebAssembly GC 和 JS 字符串内建函数的 Node.js 24 以及 MoonBit 工具链。官方测例、解析器单测、编译器源码和声明文件存放在 `tests/upstream/typescript-6.0.3`。首次运行时校验并缓存用于对照的 npm 发布包，`TSPARSER_CACHE_DIR` 可指向已有缓存。默认解析差分也运行生成的深度压力用例。`--target fixture` 展开测例声明的目标版本。
@@ -50,7 +50,7 @@ bash tools/test-differential.sh --suites declarations,compilersource --parents
 ## 生成上游表
 
 ```sh
-bash tools/fetch-upstream.sh
+moon run --target native tools/fetch-upstream.mbtx
 node tools/generate-syntax.mjs .cache/typescript-6.0.3/source .cache/typescript-6.0.3/npm
 moon fmt
 ```

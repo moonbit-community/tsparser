@@ -1,0 +1,131 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+async fn find_repo_root() -> String {
+  let cwd = @path.Path(@env.current_dir().unwrap_or(".")).resolve()
+  let mut dir = cwd
+  for ;; {
+    if @fs.exists(dir.join(@path.Path("moon.mod")).to_string()) &&
+      @fs.exists(dir.join(@path.Path("tools")).to_string()) {
+      return dir.to_string()
+    }
+    let parent = dir.dirname()
+    if parent == dir {
+      break
+    }
+    dir = parent
+  }
+  cwd.to_string()
+}
+
+///|
+async fn run_inherit(
+  program : String,
+  args : Array[String],
+  cwd : String,
+) -> Int32 {
+  let res = @process.run(
+    program,
+    args,
+    cwd~,
+    stdin=Inherit,
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=_ => true,
+  )
+  res.exit_code
+}
+
+///|
+async fn run_compare(
+  base_args : Array[String],
+  extra : ArrayView[String],
+  cwd : String,
+) -> Int32 {
+  let args = base_args.copy()
+  for arg in extra {
+    args.push(arg)
+  }
+  run_inherit("node", args, cwd)
+}
+
+///|
+fn main {
+  let root = find_repo_root()
+  let root_path = @path.Path(root)
+  let upstream = root_path
+    .join(@path.Path("tests/upstream/typescript-6.0.3"))
+    .to_string()
+  let cache = match @env.get_env_var("TSPARSER_CACHE_DIR") {
+    Some(dir) if dir != "" => dir
+    _ => root_path.join(@path.Path(".cache/typescript-6.0.3")).to_string()
+  }
+  let fetch_code = run_inherit(
+    "moon",
+    [
+      "run", "--target", "native", "tools/fetch-upstream.mbtx", "--", "--compiler-only",
+      cache,
+    ],
+    root,
+  )
+  if fetch_code != 0 {
+    @env.exit(fetch_code)
+  }
+  let build_code = run_inherit(
+    "moon",
+    ["build", "tools/bridge", "--target", "wasm-gc", "--release"],
+    root,
+  )
+  if build_code != 0 {
+    @env.exit(build_code)
+  }
+  let bridge = root_path
+    .join(@path.Path("_build/wasm-gc/release/build/tools/bridge/bridge.wasm"))
+    .to_string()
+  let npm_dir = @path.Path(cache).join(@path.Path("npm")).to_string()
+  let base_args : Array[String] = [
+    "--expose-gc", "--max-old-space-size=112", "--max-semi-space-size=4", "tools/differential.mjs",
+    "--bridge", bridge, "--upstream", upstream, "--typescript", npm_dir,
+  ]
+  let raw_args = @env.args()
+  let pass_args : Array[String] = []
+  for i = 1; i < raw_args.length(); i = i + 1 {
+    pass_args.push(raw_args[i])
+  }
+  if pass_args.length() == 1 && pass_args[0] == "--matrix" {
+    let mut status : Int32 = 0
+    for jsdoc in ["all", "none", "type-errors", "type-info"] {
+      if run_compare(base_args, ["--target", "fixture", "--jsdoc", jsdoc], root) !=
+        0 {
+        status = 1
+      }
+      if run_compare(
+          base_args,
+          ["--target", "fixture", "--jsdoc", jsdoc, "--parents"],
+          root,
+        ) !=
+        0 {
+        status = 1
+      }
+    }
+    if run_compare(base_args, ["--target", "Latest", "--parents"], root) != 0 {
+      status = 1
+    }
+    if run_compare(base_args, ["--mode", "scan", "--target", "fixture"], root) !=
+      0 {
+      status = 1
+    }
+    @env.exit(status)
+  }
+  let code = run_compare(base_args, pass_args, root)
+  if code != 0 {
+    @env.exit(code)
+  }
+}
